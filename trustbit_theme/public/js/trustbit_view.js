@@ -1022,6 +1022,25 @@
 		new TrustbitView(wrapper);
 	};
 
+	// Make Trustbit View the default Task view, the way a DocType's default_view works: a bare
+	// /desk/task opens it and keeps that URL. Explicit views (/desk/task/view/list), forms, and
+	// links that carry filters (query string or route_options) still go where they point.
+	if (frappe.router?.set_doctype_route && !frappe.router.trustbit_default_view) {
+		frappe.router.trustbit_default_view = true;
+		const base_set_doctype_route = frappe.router.set_doctype_route;
+		frappe.router.set_doctype_route = function (route) {
+			return base_set_doctype_route.call(this, route).then((standard) => {
+				const bare_task_route =
+					route.length === 1 &&
+					standard?.[0] === "List" &&
+					standard[1] === "Task" &&
+					!window.location.search &&
+					$.isEmptyObject(frappe.route_options);
+				return bare_task_route ? [PAGE] : standard;
+			});
+		};
+	}
+
 	// Add the entry directly below Tree in the Task view menu.
 	const add_menu_entry = (ViewSelect) => {
 		if (ViewSelect.prototype.trustbit_view_entry) return;
