@@ -2,8 +2,12 @@
 
 The selected person (the task's creator by default) is added to the assignees. Their reply is
 saved as a comment, notifies the sender, and returns the task to the status it had before.
+Both the question and the reply can carry files: the popup uploads them unattached, and they are
+attached to the task when it is sent, so the person replying needs no write access to the task.
 Moving a task to this status any other way (Kanban, status field) asks the creator.
 """
+
+import json
 
 import frappe
 from frappe import _
@@ -174,6 +178,7 @@ def on_update(doc, method=None):
 	comment = _("Clarification requested from {0}").format(frappe.bold(escape_html(get_fullname(user))))
 	if question:
 		comment += "<br>" + _html_text(question)
+	comment += _files_html((frappe.flags.trustbit_clarification or {}).get("files"))
 	doc.add_comment("Comment", text=comment)
 
 	if user == frappe.session.user:
@@ -215,8 +220,49 @@ def _notify(user, doc, subject, content=""):
 	)
 
 
+def _parse_attachments(attachments):
+	"""The sender's own files, uploaded from the popup and not yet attached to anything."""
+	if isinstance(attachments, str):
+		attachments = json.loads(attachments or "[]")
+	files = []
+	for name in dict.fromkeys(attachments or []):
+		file = frappe.db.get_value(
+			"File",
+			name,
+			["name", "file_name", "file_url", "owner", "attached_to_doctype", "is_folder"],
+			as_dict=True,
+		)
+		if not file or file.is_folder or file.owner != frappe.session.user or file.attached_to_doctype:
+			frappe.throw(_("Attachment {0} could not be added. Please upload it again.").format(name))
+		files.append(file)
+	return files
+
+
+def _attach_files(doc, files):
+	for file in files:
+		file_doc = frappe.get_doc("File", file.name)
+		file_doc.attached_to_doctype = doc.doctype
+		file_doc.attached_to_name = doc.name
+		file_doc.folder = "Home/Attachments"
+		# The person replying may only have read access to the task.
+		file_doc.flags.ignore_permissions = True
+		file_doc.save()
+
+
+def _files_html(files):
+	if not files:
+		return ""
+	links = "<br>".join(
+		'<a href="{0}" target="_blank" rel="noopener noreferrer">{1}</a>'.format(
+			escape_html(file.file_url or ""), escape_html(file.file_name or file.name)
+		)
+		for file in files
+	)
+	return "<br><br>" + frappe.bold(_("Attachments")) + "<br>" + links
+
+
 @frappe.whitelist(methods=["POST"])
-def request_clarification(task: str, user: str, question: str):
+def request_clarification(task: str, user: str, question: str, attachments=None):
 	doc = frappe.get_doc("Task", task)
 	doc.check_permission("write")
 
@@ -230,17 +276,24 @@ def request_clarification(task: str, user: str, question: str):
 	if doc.status in NOT_RESTORABLE:
 		frappe.throw(_("A {0} task can't be sent for clarification.").format(_(doc.status)))
 	_validate_user(user)
+	files = _parse_attachments(attachments)
 
-	frappe.flags.trustbit_clarification = {"task": doc.name, "user": user, "question": question}
+	frappe.flags.trustbit_clarification = {
+		"task": doc.name,
+		"user": user,
+		"question": question,
+		"files": files,
+	}
 	try:
 		doc.status = CLARIFICATION_STATUS
 		doc.save()
 	finally:
 		frappe.flags.trustbit_clarification = None
+	_attach_files(doc, files)
 
 
 @frappe.whitelist(methods=["POST"])
-def reply_clarification(task: str, reply: str):
+def reply_clarification(task: str, reply: str, attachments=None):
 	doc = frappe.get_doc("Task", task)
 	if doc.status != CLARIFICATION_STATUS:
 		frappe.throw(_("This task is no longer waiting for clarification."))
@@ -251,15 +304,17 @@ def reply_clarification(task: str, reply: str):
 	reply = (reply or "").strip()
 	if not reply:
 		frappe.throw(_("Please enter your reply."))
+	files = _parse_attachments(attachments)
 
 	requested_by = doc.clarification_requested_by
 	doc.status = doc.clarification_previous_status or "Open"
 	doc.flags.ignore_permissions = True
 	doc.save()
 
+	_attach_files(doc, files)
 	doc.add_comment(
 		"Comment",
-		text=_("Clarification reply") + "<br>" + _html_text(reply),
+		text=_("Clarification reply") + "<br>" + _html_text(reply) + _files_html(files),
 	)
 	if requested_by and requested_by != frappe.session.user:
 		_notify(requested_by, doc, _("{0} replied to your clarification on {1}"), reply)

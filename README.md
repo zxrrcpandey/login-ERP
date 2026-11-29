@@ -229,7 +229,7 @@ These need ERPNext's **Task** DocType and were built and checked on Frappe 16.60
 | Quick view | Task popup with details, description, Activity, images and image preview | `public/js/task_quick_view.js` |
 | Task Tree | Popup from the task name, View action, status icons, parents shown as finished when all sub-tasks are Completed or Cancelled (display only) | `public/js/task_tree.js` |
 | Kanban | Popup from cards, status icons, per-user Status filter | `public/js/task_kanban.js` |
-| Need Clarification | Ask a selected person a question. Their reply restores the previous status and alerts the sender. | `task_clarification.py`, `public/js/task_clarification.js`, `public/js/task_list.js` |
+| Need Clarification | Ask a selected person a question. Their reply restores the previous status and alerts the sender. Both popups take attachments: uploaded private and unattached, attached to the Task on Send (so the person replying needs only read access), listed as links in the comment, and deleted again if the popup is closed unsent. | `task_clarification.py`, `public/js/task_clarification.js`, `public/js/task_list.js` |
 | **Trustbit View** | Task board by **Is Group** folders, below **Tree** in the view menu, at `/desk/trustbit-view` | `public/js/trustbit_view.js` |
 
 **Trustbit View** offers Sidebar, Breadcrumb, Tabs and Swimlanes layouts. Cards show status, project, folder, Expected End Date, priority, assignees and last-updated age. Users can assign, edit the date, and drag cards between statuses. It uses standard Frappe methods, so normal Task permissions apply.
